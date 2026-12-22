@@ -657,7 +657,11 @@ Wyse 50, Hazeltine 1500 and Osborne 1.
 .PP
 The
 .B ANSI
-build queries the terminal for its actual dimensions at startup by sending
+build determines the terminal's actual dimensions at startup.
+On CP/M 3 they are read from the System Control Block (console width and
+page length; see
+.BR "DEVICE CONSOLE [COLUMNS=n,LINES=n]" ).
+On CP/M 2.2, or if those fields are unset, HVI queries the terminal by sending
 .B ESC[999;999H
 followed by
 .B ESC[6n

@@ -554,7 +554,7 @@ void term_init()
     ed.scr_rows = DEF_ROWS;
     ed.scr_cols = DEF_COLS;
 #ifdef TERM_HAS_GETSIZE
-    term_getsize(&ed.scr_rows, &ed.scr_cols);
+    term_getsize();
 #endif
 #ifdef TERM_KPRO
     keymap = kpro_getmap();
@@ -721,16 +721,13 @@ int term_getch()
 }
 
 /* ------------------------------------------------------------------ */
-/*  Terminal size query (ANSI only)                                     */
+/*  Terminal size detection (ANSI only)                                 */
 /* ------------------------------------------------------------------ */
 
 #ifdef TERM_HAS_GETSIZE
-/* Statics for term_getsize -- all static so no IX-relative frame is needed
- * during the BDOS console-status polling loop. */
-static int *s_tgs_rp;       /* cached pointer to caller's rows int */
-static int *s_tgs_cp;       /* cached pointer to caller's cols int */
-static int  s_tgs_r;        /* parsed row count from response       */
-static int  s_tgs_c;        /* parsed col count from response       */
+/* All static so no IX-relative frame is needed around the BDOS calls. */
+static int  s_tgs_r;        /* row count being assembled            */
+static int  s_tgs_c;        /* col count being assembled            */
 static int  s_tgs_ch;       /* character read from console          */
 static int  s_tgs_n;        /* digit accumulator                    */
 static int  s_tgs_term;     /* expected number terminator           */
@@ -755,44 +752,57 @@ int term;
     }
 }
 
+/* CP/M 3 System Control Block offsets; both fields hold the value - 1. */
+#define SCB_WIDTH   0x1A        /* console width (columns)    */
+#define SCB_PAGE    0x1C        /* console page length (rows) */
+
 /*
- * Query terminal dimensions via ANSI cursor-position report.
+ * Fetch one SCB byte via BDOS 49 and return it + 1.  The parameter block
+ * is { offset, 0 = get }; BSS supplies the zero.  A field of 0 or FFh is
+ * not a size (unset, or a BDOS without function 49): returns 0 for those.
+ */
+static unsigned char s_scbpb[4];
+
+static int scb_size(off)
+int off;
+{
+    s_scbpb[0] = off;
+    s_tgs_n = bdos_disk(49, (int)s_scbpb);
+    return (s_tgs_n == 0 || s_tgs_n == 0xFF) ? 0 : s_tgs_n + 1;
+}
+
+/*
+ * Set ed.scr_rows / ed.scr_cols to the real terminal size.  They are
+ * left alone (term_init's defaults) when no size can be determined.
  *
- * Sequence:
+ * CP/M 3 (BDOS 12 >= 30h): the System Control Block holds the console
+ * size, set by DEVICE CONSOLE [COLUMNS=n,LINES=n] or maintained by the
+ * emulator.  It must be tried first: yaze-ag keeps the SCB in step with
+ * the host window, but its key translation swallows the cursor-position
+ * reply and then blocks inside the BDOS 6 poll until a key is pressed.
+ *
+ * CP/M 2.2 has no SCB, so ask the terminal:
  *   1. ESC[999;999H  -- move cursor to impossibly large position;
  *                       terminal clamps to last row/col.
  *   2. ESC[6n        -- report cursor position.
  *   3. Read ESC[r;cR -- parse rows and cols.
- *
  * Uses bdos_disk(6) exclusively (never BIOS CONIN) to preserve IX
  * across every I/O call.  Each character read is guarded by a countdown
- * (con_wait) so a non-responding terminal falls back to DEF_ROWS/COLS.
+ * (con_wait) so a non-responding terminal keeps the defaults.
  */
-void term_getsize(rows, cols)
-int *rows;
-int *cols;
+void term_getsize()
 {
-    s_tgs_rp = rows;          /* cache params before any BDOS call */
-    s_tgs_cp = cols;
-    s_tgs_r  = DEF_ROWS;     /* default in case of timeout */
-    s_tgs_c  = DEF_COLS;
-
-    /* Steps 1+2: park the cursor at the extreme corner (the terminal
-     * clamps to its real size), then request a cursor-position report.
-     * One block write replaces 13 individual BDOS calls. */
-    con_write("\033[999;999H\033[6n", 14);
-
-    /* Step 3: parse ESC [ rows ; cols R */
-    if (con_wait(30000) == 0x1B && con_wait(8000) == '[') {
-        s_tgs_n = tgs_num(';');
-        if (s_tgs_n >= 0) {
-            if (s_tgs_n > 0) s_tgs_r = s_tgs_n;
-            s_tgs_n = tgs_num('R');
-            if (s_tgs_n > 0) s_tgs_c = s_tgs_n;
-        }
+    if (bdos_disk(12, 0) < 0x30 ||
+        (s_tgs_r = scb_size(SCB_PAGE))  == 0 ||
+        (s_tgs_c = scb_size(SCB_WIDTH)) == 0) {
+        /* One block write replaces 13 individual BDOS calls. */
+        con_write("\033[999;999H\033[6n", 14);
+        if (con_wait(30000) != 0x1B || con_wait(8000) != '[' ||
+            (s_tgs_r = tgs_num(';')) <= 0 ||
+            (s_tgs_c = tgs_num('R')) <= 0)
+            return;
     }
-
-    *s_tgs_rp = s_tgs_r;
-    *s_tgs_cp = s_tgs_c;
+    ed.scr_rows = s_tgs_r;
+    ed.scr_cols = s_tgs_c;
 }
 #endif /* TERM_HAS_GETSIZE */

@@ -431,8 +431,11 @@ terminal understands, so nothing garbles a dumb terminal.
 
 ### ANSI / VT100 build (default `HVI.COM`)
 
-Uses ANSI/VT100 escape sequences and queries the terminal for its actual
-size at startup: it sends `ESC[999;999H` (cursor to extreme bottom-right)
+Uses ANSI/VT100 escape sequences and determines the terminal's actual size
+at startup. On CP/M 3 the size comes from the System Control Block (console
+width and page length, BDOS 49) -- set it with `DEVICE CONSOLE
+[COLUMNS=n,LINES=n]` if your system does not maintain it; yaze-ag does so
+automatically. On CP/M 2.2, or if the SCB fields are unset, it sends `ESC[999;999H` (cursor to extreme bottom-right)
 followed by `ESC[6n` (ANSI cursor-position report) and parses the reply.
 The response is read byte-by-byte via BDOS function 6, bypassing canonical
 buffering. If the terminal does not respond within the polling timeout,
@@ -537,6 +540,15 @@ keys never touch it, and repeated edits reuse the bar already on screen.
 ---
 
 ## Changes
+
+### Unreleased
+
+Terminal-size detection now reads the CP/M 3 System Control Block (BDOS 49,
+offsets 1Ah/1Ch) before resorting to the `ESC[6n` query. Under yaze-ag the
+query could never work: the emulator's key translation discards the reply
+and then blocks inside the BDOS 6 poll, so HVI hung until a key was pressed,
+lost that key, and ran at 80 x 24. CP/M 2.2 still uses the query. The ANSI
+build is 29311 bytes (+29), still 229 records.
 
 ### 2.10.1 → 2.11
 

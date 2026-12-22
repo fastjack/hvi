@@ -41,7 +41,7 @@ This document specifies the complete requirements, architecture, design decision
 
 ### 2.3 Terminal
 - The terminal **family is selected at compile time** via `-DTERM_xxx` (see `termcfg.h` and §12); no flag builds the ANSI/VT100 default. Each build emits only the codes its terminal understands.
-- **ANSI/VT100 build** (`HVI.COM`): full escape set; queries terminal size at startup via ANSI CPR (`ESC[6n`); default 80 × 24 if the terminal does not respond. Compatible with VT100, VT220, xterm, ANSI.SYS, and most emulators.
+- **ANSI/VT100 build** (`HVI.COM`): full escape set; takes the terminal size at startup from the CP/M 3 SCB, or on CP/M 2.2 via ANSI CPR (`ESC[6n`); default 80 × 24 if the terminal does not respond. Compatible with VT100, VT220, xterm, ANSI.SYS, and most emulators.
 - **Non-ANSI builds** (VT52, H19, ADM-3A, Kaypro 83/84, Televideo 9xx, Wyse 50, Hazeltine 1500, Osborne 1): **fixed** geometry, default 80 × 24 (Osborne 52 × 24), overridable with `-DTERM_ROWS=` / `-DTERM_COLS=`. No size query is sent. Capabilities a terminal lacks (clear-to-EOL, hardware scroll, insert/delete-char, reverse video) are emulated in software so editing stays correct.
 
 ---
@@ -636,7 +636,12 @@ translated to synthetic key codes `KEY_UP`/`KEY_DOWN`/`KEY_LEFT`/`KEY_RIGHT`
 back** as the next keystroke rather than swallowed.
 
 ### 7.9 Terminal Size Query
-`term_getsize()` parks the cursor at `ESC[999;999H` (the terminal clamps to
+`term_getsize()` sets `ed.scr_rows` / `ed.scr_cols`.  On CP/M 3 (BDOS 12 >=
+30h) it reads the console page length (1Ch) and console width (1Ah) from the
+System Control Block with BDOS 49; both fields hold the value minus one, and
+0 or FFh counts as unset.  No bytes are sent to the terminal in that case.
+
+Otherwise it parks the cursor at `ESC[999;999H` (the terminal clamps to
 its real size) and requests a cursor-position report with `ESC[6n`, sent as
 one `con_write` block.  The `ESC[rows;colsR` reply is parsed with the same
 `con_wait` countdown polling (BDOS 6); every byte is guarded by a

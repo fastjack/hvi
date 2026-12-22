@@ -307,7 +307,7 @@ void term_puts(/* char *s */);
 void term_flush();
 int  term_getch();
 #ifdef TERM_HAS_GETSIZE
-void term_getsize(/* int *rows, int *cols */);
+void term_getsize();
 #endif
 #ifndef term_reverse           /* real functions only when they have bodies */
 void term_reverse();
